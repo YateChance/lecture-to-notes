@@ -568,6 +568,22 @@ code { font-family: var(--mono); font-size: 12.5px; background: #eef3f1; padding
   border-radius: 6px; font-size: 12px; font-family: var(--mono);
 }
 
+.settings-stack { display: flex; flex-direction: column; gap: 18px; }
+.codex-status-banner {
+  background: var(--surface-alt); border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px 13px; margin-bottom: 14px; font-size: 12.5px; color: var(--ink);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.codex-status-banner.ok { background: var(--ok-soft); border-color: #86efac; color: var(--ok); }
+.codex-status-banner.warn { background: var(--warn-soft); border-color: #fde68a; color: var(--warn); }
+.cmd-preview-box {
+  background: #121c1e; color: #d5e6e4; border-radius: 8px; padding: 10px 13px; margin-top: 8px;
+}
+.cmd-preview-label { font-size: 11px; color: #8aa4a7; margin-bottom: 4px; }
+.cmd-preview-box code {
+  background: transparent; color: #5eead4; padding: 0; font-size: 12px; word-break: break-all; display: block;
+}
+
 .empty-hint { color: var(--ink-muted); font-size: 13px; padding: 20px 12px; text-align: center; }
 
 @media (max-width: 1024px) {

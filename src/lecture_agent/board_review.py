@@ -56,7 +56,9 @@ def review(root,base):
         if not set(data.get('input_images',[])).issubset(supplied):
             raise RuntimeError(f'{task}报告了未提供的输入图片，需核实')
         parts.append(root/part);reviews.append(data)
-    introduction='# 板书文本校订稿\n\n全课按约30分钟分段，将各段完整自动转写、OCR变化候选及全部接触表直接提供给gpt-6.1-terra / medium核对。以下为主干文字和公式整理，非全量逐帧人工校对、非逐字听校。原始OCR与帧索引另存，具体存疑保留在各节。\n\n'
+    agent_cfg=lesson_config.get('agent',{})
+    model_desc=f'{agent_cfg.get("model") or "Codex默认模型"} / {agent_cfg.get("reasoning_effort") or "默认强度"}'
+    introduction=f'# 板书文本校订稿\n\n全课按约30分钟分段，将各段完整自动转写、OCR变化候选及全部接触表直接提供给 {model_desc} 核对。以下为主干文字和公式整理，非全量逐帧人工校对、非逐字听校。原始OCR与帧索引另存，具体存疑保留在各节。\n\n'
     (root/'03_board/reviewed/板书文本校订稿.md').write_text(introduction+'\n\n---\n\n'.join(p.read_text() for p in parts))
     all_topics=[topic for r in reviews for topic in r['topics']]
     uncertainties=[item for r in reviews for item in r['uncertainties']]

@@ -116,6 +116,17 @@ class WebWorkbenchTests(unittest.TestCase):
         self.assertGreater(top_box[1], bot_box[1])
         self.assertAlmostEqual(top_box[2], 400 / 1920, places=4)
 
+    def test_codex_discovery_and_command_builder(self):
+        info = server.discover_codex_models()
+        self.assertIsInstance(info['models'], list)
+        self.assertGreaterEqual(len(info['models']), 1)
+
+        # Verify custom Codex CLI parameters without requiring PyYAML
+        codex_code = (PROJECT / 'src/lecture_agent/codex_runner.py').read_text(encoding='utf-8')
+        self.assertIn('strict_model_cache', codex_code)
+        self.assertIn('codex.cmd', codex_code)
+        self.assertIn('--add-dir', codex_code)
+
 
 if __name__ == '__main__':
     unittest.main()

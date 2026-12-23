@@ -21,6 +21,7 @@ import mimetypes
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -344,6 +345,110 @@ def disk_usage_info(path: Path) -> dict:
 # Environment doctor
 # ---------------------------------------------------------------------------
 
+def resolve_codex_bin(cfg: dict | None = None) -> str | None:
+    cfg = cfg or load_config()
+    custom = str((cfg.get('agent') or {}).get('codex_bin') or os.environ.get('LECTURE_CODEX_BIN') or '').strip()
+    if custom:
+        cand = Path(custom).expanduser()
+        if cand.is_file():
+            return str(cand)
+        found = shutil.which(custom)
+        if found:
+            return found
+        return None
+    names = ['codex.cmd', 'codex.exe', 'codex'] if sys.platform == 'win32' else ['codex']
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def discover_codex_models(cfg: dict | None = None) -> dict:
+    cfg = cfg or load_config()
+    agent_cfg = cfg.get('agent') or {}
+    codex_bin = resolve_codex_bin(cfg)
+    version = ''
+    if codex_bin:
+        try:
+            out = subprocess.check_output([codex_bin, '--version'], text=True, timeout=6, stderr=subprocess.STDOUT)
+            version = out.strip().splitlines()[0] if out.strip() else ''
+        except Exception as err:
+            version = f'检测失败: {err}'
+
+    models: list[dict] = []
+    cache_path = Path.home() / '.codex/models_cache.json'
+    cache_found = False
+    try:
+        if cache_path.is_file():
+            cache_found = True
+            raw = json.loads(cache_path.read_text(encoding='utf-8'))
+            for m in raw.get('models', []):
+                slug = m.get('slug')
+                if not slug:
+                    continue
+                efforts = [e.get('effort') for e in (m.get('supported_reasoning_levels') or []) if e.get('effort')]
+                models.append({
+                    'slug': slug,
+                    'display_name': m.get('display_name') or slug,
+                    'efforts': efforts or ['low', 'medium', 'high'],
+                    'from_cache': True,
+                })
+    except OSError:
+        pass
+
+    # Merge sensible fallback presets without duplicating discovered slugs
+    seen = {m['slug'] for m in models}
+    for slug, label in [
+        ('gpt-6.1-terra', 'gpt-6.1-terra (原项目默认)'),
+        ('gpt-5.4', 'gpt-5.4'),
+        ('gpt-5.3-codex', 'gpt-5.3-codex'),
+        ('o3', 'o3'),
+    ]:
+        if slug not in seen:
+            models.append({'slug': slug, 'display_name': label, 'efforts': ['low', 'medium', 'high', 'xhigh'], 'from_cache': False})
+
+    user_toml_default = {}
+    user_toml = Path.home() / '.codex/config.toml'
+    try:
+        if user_toml.is_file():
+            txt = user_toml.read_text(encoding='utf-8', errors='replace')
+            m_mod = re.search(r'^\s*model\s*=\s*"([^"]+)"', txt, re.M)
+            m_eff = re.search(r'^\s*model_reasoning_effort\s*=\s*"([^"]+)"', txt, re.M)
+            if m_mod:
+                user_toml_default['model'] = m_mod.group(1)
+            if m_eff:
+                user_toml_default['reasoning_effort'] = m_eff.group(1)
+    except OSError:
+        pass
+
+    return {
+        'codex_bin': codex_bin,
+        'version': version,
+        'cache_found': cache_found,
+        'cache_path': str(cache_path),
+        'user_config_defaults': user_toml_default,
+        'models': models,
+        'current_agent': agent_cfg,
+    }
+
+
+def sync_project_codex_toml(agent_cfg: dict) -> None:
+    toml_path = PROJECT_ROOT / '.codex/config.toml'
+    toml_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    model = str(agent_cfg.get('model') or '').strip()
+    effort = str(agent_cfg.get('reasoning_effort') or '').strip()
+    sandbox = str(agent_cfg.get('sandbox') or '').strip()
+    if model:
+        lines.append(f'model = "{model}"')
+    if effort:
+        lines.append(f'model_reasoning_effort = "{effort}"')
+    if sandbox and sandbox != 'workspace-write':
+        lines.append(f'sandbox_mode = "{sandbox}"')
+    toml_path.write_text(('\n'.join(lines) + '\n') if lines else '# Using default ~/.codex/config.toml\n', encoding='utf-8')
+
+
 def detect_nvidia_gpu() -> dict | None:
     smi = shutil.which('nvidia-smi')
     if not smi:
@@ -448,11 +553,13 @@ def run_doctor() -> dict:
             {'id': 'ocr_win', 'label': '本地板书 OCR (RapidOCR / EasyOCR)', 'ok': ocr_ok, 'detail': ocr_detail, 'category': 'ocr'},
         ])
 
+    codex_bin = resolve_codex_bin(cfg)
+    agent_model_label = (cfg.get('agent') or {}).get('model') or '默认配置'
     checks.extend([
         {'id': 'poppler', 'label': '教材 PDF 工具 (Poppler)', 'ok': bool(binaries['pdfinfo'] and binaries['pdftotext'] and binaries['pdftoppm']),
          'detail': binaries['pdfinfo'] or '未安装 poppler（处理教材 PDF 时需要）', 'category': 'docs'},
-        {'id': 'codex', 'label': f"Codex CLI ({cfg.get('agent', {}).get('model', 'gpt-6.1-terra')})", 'ok': bool(binaries['codex']),
-         'detail': binaries['codex'] or '未找到 codex CLI（npm i -g @openai/codex）', 'category': 'ai'},
+        {'id': 'codex', 'label': f'Codex CLI ({agent_model_label})', 'ok': bool(codex_bin),
+         'detail': codex_bin or '未找到 codex CLI（npm i -g @openai/codex，或在设置页手动指定路径）', 'category': 'ai'},
     ])
     return {
         'project': str(PROJECT_ROOT),
@@ -853,6 +960,7 @@ def inspect_lesson(lesson: Path) -> dict:
     is_mac = sys.platform == 'darwin'
     asr_engine_label = 'MLX Whisper' if is_mac else 'Faster-Whisper (RTX CUDA)'
     ocr_engine_label = 'Apple Vision' if is_mac else 'RapidOCR / EasyOCR'
+    codex_model_tag = (cfg.get('agent') or {}).get('model') or (load_config().get('agent') or {}).get('model') or 'Codex'
     stages = [
         {'id': 'source', 'order': 1, 'name': '原视频登记', 'engine': 'download / ffprobe', 'compute': 'local', 'track': 'ingest',
          'status': source_status, 'progress': source_progress, 'detail': source_detail},
@@ -868,11 +976,11 @@ def inspect_lesson(lesson: Path) -> dict:
          'status': ocr_status, 'progress': ocr_progress, 'detail': ocr_detail},
         {'id': 'documents', 'order': 7, 'name': '教材页级解析', 'engine': 'Poppler PDF', 'compute': 'local', 'track': 'docs',
          'status': docs_status, 'progress': docs_progress, 'detail': docs_detail},
-        {'id': 'board_review', 'order': 8, 'name': '分段板书核对', 'engine': 'Codex Terra', 'compute': 'codex', 'track': 'semantic',
+        {'id': 'board_review', 'order': 8, 'name': '分段板书核对', 'engine': f'Codex ({codex_model_tag})', 'compute': 'codex', 'track': 'semantic',
          'status': board_status, 'progress': board_progress, 'detail': board_detail},
-        {'id': 'record', 'order': 9, 'name': '正式 Record 编修', 'engine': 'Codex Terra', 'compute': 'codex', 'track': 'semantic',
+        {'id': 'record', 'order': 9, 'name': '正式 Record 编修', 'engine': f'Codex ({codex_model_tag})', 'compute': 'codex', 'track': 'semantic',
          'status': record_status, 'progress': record_progress, 'detail': record_detail},
-        {'id': 'report', 'order': 10, 'name': '课程讲解报告', 'engine': 'Codex + KaTeX', 'compute': 'codex', 'track': 'semantic',
+        {'id': 'report', 'order': 10, 'name': '课程讲解报告', 'engine': f'Codex + KaTeX', 'compute': 'codex', 'track': 'semantic',
          'status': report_status, 'progress': report_progress, 'detail': report_detail},
         {'id': 'verify_freeze', 'order': 11, 'name': '校验与缓存冻结', 'engine': 'verify / freeze', 'compute': 'local', 'track': 'delivery',
          'status': vf_status, 'progress': vf_progress, 'detail': vf_detail},
@@ -1575,6 +1683,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     'data': {
                         'outputs_dir_raw': cfg.get('outputs_dir', 'outputs'),
                         'outputs_dir': str(resolved),
+                        'default_lesson': cfg.get('default_lesson', ''),
                         'extra_roots': [str(p) for p in all_workspace_roots()],
                         'disk': disk_usage_info(resolved),
                         'asr': cfg.get('asr', {}),
@@ -1584,6 +1693,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         'runtime': cfg.get('runtime', {}),
                     },
                 })
+
+            if route == '/api/codex/models':
+                return self._send_json({'ok': True, 'data': discover_codex_models()})
 
             if route == '/api/lessons':
                 return self._send_json({'ok': True, 'data': list_all_lessons(), 'outputs_dir': str(resolve_outputs_dir())})
@@ -1704,15 +1816,72 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     resolved.mkdir(parents=True, exist_ok=True)
                     cfg['outputs_dir'] = str(resolved)
                     register_workspace_root(resolved)
+                if 'default_lesson' in body:
+                    cfg['default_lesson'] = str(body['default_lesson'] or '').strip()
+
+                # Codex CLI / Agent configuration
+                agent_in = body.get('agent') if isinstance(body.get('agent'), dict) else {}
+                agent_cfg = cfg.setdefault('agent', {})
+                if 'codex_bin' in agent_in:
+                    agent_cfg['codex_bin'] = str(agent_in['codex_bin'] or '').strip()
+                if 'model' in agent_in:
+                    agent_cfg['model'] = str(agent_in['model'] or '').strip()
+                if 'reasoning_effort' in agent_in:
+                    agent_cfg['reasoning_effort'] = str(agent_in['reasoning_effort'] or '').strip()
+                if 'sandbox' in agent_in:
+                    sandbox = str(agent_in['sandbox'] or 'workspace-write').strip()
+                    if sandbox not in {'workspace-write', 'danger-full-access', 'read-only'}:
+                        raise ValueError(f'无效的 Codex sandbox 模式: {sandbox}')
+                    agent_cfg['sandbox'] = sandbox
+                if 'profile' in agent_in:
+                    agent_cfg['profile'] = str(agent_in['profile'] or '').strip()
+                if 'strict_model_cache' in agent_in:
+                    agent_cfg['strict_model_cache'] = bool(agent_in['strict_model_cache'])
+                if 'extra_args' in agent_in:
+                    raw_extra = agent_in['extra_args']
+                    if isinstance(raw_extra, str):
+                        agent_cfg['extra_args'] = shlex.split(raw_extra, posix=(sys.platform != 'win32')) if raw_extra.strip() else []
+                    elif isinstance(raw_extra, list):
+                        agent_cfg['extra_args'] = [str(x).strip() for x in raw_extra if str(x).strip()]
+                if agent_in:
+                    sync_project_codex_toml(agent_cfg)
+
+                # ASR configuration
+                asr_in = body.get('asr') if isinstance(body.get('asr'), dict) else {}
+                asr_cfg = cfg.setdefault('asr', {})
+                for key in ('backend', 'model', 'windows_model', 'device', 'compute_type', 'language'):
+                    if key in asr_in and str(asr_in[key]).strip():
+                        asr_cfg[key] = str(asr_in[key]).strip()
+                if 'chunk_seconds' in asr_in:
+                    asr_cfg['chunk_seconds'] = max(60, int(asr_in['chunk_seconds']))
+                elif 'chunk_seconds' in body:
+                    asr_cfg['chunk_seconds'] = max(60, int(body['chunk_seconds']))
+
+                # Runtime paths
+                rt_in = body.get('runtime') if isinstance(body.get('runtime'), dict) else {}
+                rt_cfg = cfg.setdefault('runtime', {})
+                for key in ('python', 'model_cache'):
+                    if key in rt_in and str(rt_in[key]).strip():
+                        rt_cfg[key] = str(rt_in[key]).strip()
+
+                # Frames & Retention
                 if 'sample_seconds' in body:
                     cfg.setdefault('frames', {})['sample_seconds'] = max(5, int(body['sample_seconds']))
-                if 'chunk_seconds' in body:
-                    cfg.setdefault('asr', {})['chunk_seconds'] = max(60, int(body['chunk_seconds']))
                 if 'delete_media_after_verified_report' in body:
                     cfg.setdefault('retention', {})['delete_media_after_verified_report'] = bool(body['delete_media_after_verified_report'])
+
                 save_yaml(CONFIG_PATH, cfg)
                 resolved = resolve_outputs_dir(cfg)
-                return self._send_json({'ok': True, 'outputs_dir': str(resolved), 'disk': disk_usage_info(resolved)})
+                return self._send_json({'ok': True, 'outputs_dir': str(resolved), 'disk': disk_usage_info(resolved), 'agent': cfg.get('agent', {})})
+
+            if route == '/api/codex/test':
+                temp_cfg = load_config()
+                if isinstance(body.get('agent'), dict):
+                    temp_cfg['agent'] = {**(temp_cfg.get('agent') or {}), **body['agent']}
+                info = discover_codex_models(temp_cfg)
+                if not info['codex_bin']:
+                    raise RuntimeError('未找到 Codex CLI 可执行文件，请检查 PATH 或手动填写完整路径')
+                return self._send_json({'ok': True, 'data': info})
 
             if route == '/api/fs/pick':
                 mode = body.get('mode', 'folder')

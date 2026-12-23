@@ -57,7 +57,11 @@ def main():
 时间引用使用原视频HH:MM:SS；帧时间和文件名在02_frames/帧索引.csv，语音在04_transcripts/lecture_timestamped.txt，清理审计与存疑见同目录。尽量用小脚本提取所需片段避免把含token的原始JSON全打印。
 只完成当前指定任务并将文件实际写入磁盘。最后简述完成的内容与剩余存疑，不需要询问用户。
 '''
-    state('Codex板书核对',note='ASR完成，正在使用gpt-6.1-terra / medium核对板书。')
+    import yaml as _yaml
+    _agent_cfg=(_yaml.safe_load((PROJECT/'configs/default.yaml').read_text(encoding='utf-8')) or {}).get('agent',{})
+    _model_name=_agent_cfg.get('model') or 'Codex默认模型'
+    _effort_name=_agent_cfg.get('reasoning_effort') or '默认'
+    state('Codex板书核对',note=f'ASR完成，正在使用 {_model_name} / {_effort_name} 核对板书。')
     from lecture_agent.board_review import review
     tasks=review(ROOT,base)
     config_path=ROOT/'status.json';config=json.loads(config_path.read_text());config['agent']['tasks']=tasks+['02_record','03_report'];config_path.write_text(json.dumps(config,ensure_ascii=False,indent=2))
@@ -90,9 +94,9 @@ def main():
     limitations=['主干编修并非逐字人工听校','当前验证为教师机位MP4、本地MLX及Apple Vision路径']
     if not LESSON.get('documents',{}).get('sources'):limitations.append('未提供教材资料')
     if not LESSON.get('inputs',{}).get('slides'):limitations.append('未提供课件')
-    evidence={'source':'00_sources/sources.jsonl','asr_chunks':expected,'frames':len(rows),'ocr_records':len(ocr),'model':'gpt-6.1-terra','reasoning_effort':'medium','codex_tasks':tasks+['02_record','03_report'],'completed_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':'09_quality/deployment_checks.json','limitations':limitations}
+    evidence={'source':'00_sources/sources.jsonl','asr_chunks':expected,'frames':len(rows),'ocr_records':len(ocr),'model':_model_name,'reasoning_effort':_effort_name,'codex_tasks':tasks+['02_record','03_report'],'completed_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'checks':'09_quality/deployment_checks.json','limitations':limitations}
     (ROOT/'09_quality/workflow_validation.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2))
-    state('完成',status='completed',note=f'新视频已完成下载、本地ASR、{len(rows)}组抽帧/OCR、Terra medium主干编修与报告，文件检查通过；非逐字人工听校。')
+    state('完成',status='completed',note=f'新视频已完成下载、本地ASR、{len(rows)}组抽帧/OCR、{_model_name} ({_effort_name}) 主干编修与报告，文件检查通过；非逐字人工听校。')
     import yaml
     if yaml.safe_load((PROJECT/'configs/default.yaml').read_text()).get('retention',{}).get('delete_media_after_verified_report'):
         from lecture_agent.retention import confirm_and_cleanup

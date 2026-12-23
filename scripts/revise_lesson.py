@@ -141,8 +141,9 @@ def main():
     cleanup=confirm_and_cleanup(ROOT)
     state('完成',status='completed',note=f'已完成25秒抽帧、教材融合报告并校验；音视频已按策略清理，保留图片、转写、教材及来源回执。',frames=len(rows),board_images=len(rows))
     script('build_catalog.py');freeze(ROOT)
+    agent_cfg=yaml.safe_load((PROJECT/'configs/default.yaml').read_text(encoding='utf-8')).get('agent',{})
     result={'status':'completed','frames':len(rows),'sample_seconds':25,'textbook_references':len(links),'deleted_media_files':len(cleanup['files']),
-            'freed_bytes':cleanup['freed_bytes'],'report':'08_report/课程讲解报告.html','model':'gpt-6.1-terra','reasoning_effort':'medium'}
+            'freed_bytes':cleanup['freed_bytes'],'report':'08_report/课程讲解报告.html','model':agent_cfg.get('model') or 'default','reasoning_effort':agent_cfg.get('reasoning_effort') or 'default'}
     save(revision/'completed.json',result);print(json.dumps(result,ensure_ascii=False,indent=2),flush=True)
     save(ROOT/'09_quality/workflow_validation_v2.json',result)
 

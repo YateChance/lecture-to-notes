@@ -16,8 +16,13 @@ frames:
   sample_seconds: 25
 agent:
   editing_provider: codex_workspace
+  codex_bin: ''
   model: gpt-6.1-terra
   reasoning_effort: medium
+  sandbox: workspace-write
+  profile: ''
+  strict_model_cache: false
+  extra_args: []
 background:
   report_interval_seconds: 1200
   process_check_seconds: 5

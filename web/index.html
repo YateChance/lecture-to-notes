@@ -558,54 +558,202 @@
       <section class="view" id="viewSettings">
         <div class="page-head">
           <div>
-            <h1>保存路径与全局设置</h1>
-            <p class="card-sub">可视化配置课程产物保存目录（支持本地任意目录或外接硬盘），同步写入 configs/default.yaml</p>
+            <h1>保存路径与全局配置</h1>
+            <p class="card-sub">可视化配置保存目录、Codex CLI 参数、本地 GPU 语音识别与运行路径，保存时自动同步 <code>configs/default.yaml</code> 与 <code>.codex/config.toml</code></p>
           </div>
+          <button class="btn btn-primary" id="btnSaveSettingsTop">💾 保存全部配置</button>
         </div>
 
-        <div class="card">
-          <h2>默认课程保存地址 (`outputs_dir`)</h2>
-          <p class="card-sub">新建课程将默认保存在此目录下（结构为 <code>保存目录/课程名/第XX周（i）-核心内容/</code>）。更换保存目录不会丢失旧目录里已有的课程索引。</p>
-          <div class="form-group">
-            <label>当前默认保存路径</label>
-            <div class="input-row">
-              <input type="text" id="cfgOutputsDir" placeholder="/Users/.../LectureNotes">
-              <button class="btn btn-primary" id="btnPickOutputsNative">📂 系统弹窗选文件夹</button>
-              <button class="btn btn-secondary" id="btnBrowseOutputs">🗂️ 内置目录浏览</button>
+        <div class="settings-stack">
+          <!-- Card 1: Save Directory & Default Lesson -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>1. 保存路径与工作区 (`outputs_dir`)</h2>
+                <p class="card-sub">新建课程将保存在此目录下（<code>保存目录/课程名/第XX周（i）-核心内容/</code>）；更换目录不会丢失历史目录里的课程索引</p>
+              </div>
             </div>
-            <div class="field-hint" id="cfgDiskReadout">--</div>
+            <div class="form-group">
+              <label>当前默认保存路径</label>
+              <div class="input-row">
+                <input type="text" id="cfgOutputsDir" placeholder="/Users/.../LectureNotes 或 D:\LectureNotes">
+                <button class="btn btn-primary" id="btnPickOutputsNative">📂 系统弹窗选文件夹</button>
+                <button class="btn btn-secondary" id="btnBrowseOutputs">🗂️ 内置目录浏览</button>
+              </div>
+              <div class="field-hint" id="cfgDiskReadout">--</div>
+            </div>
+            <div class="form-group">
+              <label>默认课程路径（CLI 缺省 `--lesson` 时使用，可留空）</label>
+              <input type="text" id="cfgDefaultLesson" placeholder="留空或填写如：动力系统/第05周（1）-圆上振子与二维线性系统">
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label>已纳入索引的所有课程根目录</label>
+              <div class="roots-list" id="cfgRootsList"></div>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label>已纳入索引的所有课程根目录</label>
-            <div class="roots-list" id="cfgRootsList"></div>
-          </div>
-        </div>
+          <!-- Card 2: Codex CLI Configuration -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>2. Codex CLI 与语义模型配置</h2>
+                <p class="card-sub">自动读取本机 <code>~/.codex/models_cache.json</code> 可用模型，支持自定义模型名、推理强度、Sandbox 与 CLI 路径</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-ghost btn-sm" id="btnScanCodexModels">🔍 扫描本机 Codex 模型</button>
+                <button class="btn btn-secondary btn-sm" id="btnTestCodex">⚡ 测试 Codex CLI</button>
+              </div>
+            </div>
 
-        <div class="card">
-          <h2>流水线默认参数</h2>
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label>默认抽帧间隔（秒）</label>
-              <input type="number" id="cfgSampleSeconds" min="5" max="120" value="25">
+            <div class="codex-status-banner" id="codexStatusBanner">正在检测本机 Codex CLI 与可用模型...</div>
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label>语义模型 (`--model`，留空沿用 `~/.codex/config.toml`)</label>
+                <input type="text" id="cfgCodexModel" list="codexModelOptions" placeholder="例如 gpt-5.4 / gpt-6.1-terra（留空走默认）">
+                <datalist id="codexModelOptions"></datalist>
+              </div>
+              <div class="form-group">
+                <label>推理强度 (`model_reasoning_effort`)</label>
+                <select id="cfgCodexEffort">
+                  <option value="">沿用 Codex 默认</option>
+                  <option value="low">low（快速）</option>
+                  <option value="medium">medium（均衡）</option>
+                  <option value="high">high（深度推理）</option>
+                  <option value="xhigh">xhigh（最高强度）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Sandbox 权限模式 (`--sandbox`)</label>
+                <select id="cfgCodexSandbox">
+                  <option value="workspace-write">workspace-write（推荐，仅允许写工作区）</option>
+                  <option value="danger-full-access">danger-full-access（无沙箱限制）</option>
+                  <option value="read-only">read-only（只读调试）</option>
+                </select>
+              </div>
             </div>
-            <div class="form-group">
-              <label>ASR 分块窗口（秒）</label>
-              <input type="number" id="cfgChunkSeconds" min="60" max="900" value="300">
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label>Codex CLI 路径（留空自动从 PATH 查找）</label>
+                <div class="input-row">
+                  <input type="text" id="cfgCodexBin" placeholder="自动检测（Windows 可填 codex.cmd 路径）">
+                  <button class="btn btn-ghost btn-sm" id="btnPickCodexBin">选择</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Codex Profile（可选 `-p`）</label>
+                <input type="text" id="cfgCodexProfile" placeholder="留空不使用 profile">
+              </div>
+              <div class="form-group">
+                <label>额外 CLI 参数（可选，空格分隔）</label>
+                <input type="text" id="cfgCodexExtraArgs" placeholder="如 -c foo=bar 或 --oss">
+              </div>
             </div>
-            <div class="form-group">
-              <label>固定语义模型（只读）</label>
-              <input type="text" id="cfgAgentModel" readonly>
+
+            <div class="checkbox-row">
+              <label>
+                <input type="checkbox" id="cfgStrictModelCache">
+                严格校验本机 <code>~/.codex/models_cache.json</code>（关闭时更兼容 Windows 与自定义/新版模型）
+              </label>
+            </div>
+
+            <div class="cmd-preview-box">
+              <div class="cmd-preview-label">等效调用预览（自动随配置更新）：</div>
+              <code id="codexCmdPreview">codex -a never exec ...</code>
             </div>
           </div>
-          <div class="checkbox-row">
-            <label>
-              <input type="checkbox" id="cfgDeleteMedia" checked>
-              报告、教材融合与本地链接全部校验通过后，自动清理课目录内大体积音视频（保留 SHA-256、转写、板书图与离线报告）
-            </label>
+
+          <!-- Card 3: Local ASR & Runtime Paths -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>3. 本地 ASR 引擎（MLX / Windows RTX CUDA）与运行路径</h2>
+                <p class="card-sub">本地语音转写不消耗任何大模型 Token，支持按平台自动切换或手动指定加速后端</p>
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label>ASR 后端引擎 (`asr.backend`)</label>
+                <select id="cfgAsrBackend">
+                  <option value="auto">auto（macOS 自动 MLX / Windows 自动 RTX Faster-Whisper）</option>
+                  <option value="mlx">mlx（强制 Apple Silicon MLX Whisper）</option>
+                  <option value="faster_whisper">faster_whisper（强制 Faster-Whisper CUDA/CPU）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>推理设备 (`asr.device`)</label>
+                <select id="cfgAsrDevice">
+                  <option value="auto">auto（优先 RTX CUDA，无独显回退 CPU）</option>
+                  <option value="cuda">cuda（强制 NVIDIA GPU）</option>
+                  <option value="cpu">cpu（强制 CPU）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>RTX 计算精度 (`asr.compute_type`)</label>
+                <select id="cfgAsrCompute">
+                  <option value="auto">auto（CUDA 用 float16 / CPU 用 int8）</option>
+                  <option value="float16">float16（RTX 推荐，速度快精度高）</option>
+                  <option value="int8_float16">int8_float16（8GB 以下显存更省显存）</option>
+                  <option value="int8">int8（低显存 / CPU 推荐）</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label>Windows / RTX Whisper 模型名</label>
+                <input type="text" id="cfgAsrWinModel" placeholder="large-v3-turbo / large-v3 / medium">
+              </div>
+              <div class="form-group">
+                <label>macOS MLX 模型目录名</label>
+                <input type="text" id="cfgAsrMacModel" placeholder="whisper-large-v3-turbo-4bit">
+              </div>
+              <div class="form-group">
+                <label>识别语言 (`asr.language`)</label>
+                <input type="text" id="cfgAsrLang" placeholder="zh">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>本地模型缓存目录 (`runtime.model_cache`)</label>
+                <div class="input-row">
+                  <input type="text" id="cfgModelCache" placeholder="~/.local/share/codex-course-tools/models">
+                  <button class="btn btn-ghost btn-sm" id="btnBrowseModelCache">浏览</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>运行 Python 路径 (`runtime.python`)</label>
+                <input type="text" id="cfgRuntimePython" placeholder="~/.local/share/codex-course-tools/venv/bin/python">
+              </div>
+            </div>
           </div>
-          <div class="btn-row">
-            <button class="btn btn-primary" id="btnSaveSettings">💾 保存全局设置</button>
+
+          <!-- Card 4: Frames & Retention -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>4. 抽帧、分块与媒体清理策略</h2>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>默认抽帧间隔（秒）</label>
+                <input type="number" id="cfgSampleSeconds" min="5" max="120" value="25">
+              </div>
+              <div class="form-group">
+                <label>ASR 分块窗口（秒）</label>
+                <input type="number" id="cfgChunkSeconds" min="60" max="900" value="300">
+              </div>
+            </div>
+            <div class="checkbox-row">
+              <label>
+                <input type="checkbox" id="cfgDeleteMedia" checked>
+                报告、教材融合与本地链接全部校验通过后，自动清理课目录内大体积音视频（保留 SHA-256、转写、板书图与离线报告）
+              </label>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnSaveSettings">💾 保存全部全局配置</button>
+            </div>
           </div>
         </div>
       </section>

@@ -110,6 +110,7 @@ function showView(name) {
     $('viewSettings').classList.add('active');
     $('navSettings').classList.add('active');
     loadConfig();
+    loadCodexModels();
   }
 }
 
@@ -133,19 +134,128 @@ async function loadConfig() {
 
     // Populate Settings view
     $('cfgOutputsDir').value = res.data.outputs_dir;
+    $('cfgDefaultLesson').value = res.data.default_lesson || '';
     $('cfgDiskReadout').textContent = `目标磁盘可用空间：${res.data.disk.free_gb} GB（总容量 ${res.data.disk.total_gb} GB）`;
+
+    // Codex CLI settings
+    const ag = res.data.agent || {};
+    $('cfgCodexModel').value = ag.model ?? '';
+    $('cfgCodexEffort').value = ag.reasoning_effort ?? '';
+    $('cfgCodexSandbox').value = ag.sandbox || 'workspace-write';
+    $('cfgCodexBin').value = ag.codex_bin || '';
+    $('cfgCodexProfile').value = ag.profile || '';
+    $('cfgCodexExtraArgs').value = Array.isArray(ag.extra_args) ? ag.extra_args.join(' ') : (ag.extra_args || '');
+    $('cfgStrictModelCache').checked = Boolean(ag.strict_model_cache);
+    updateCodexCommandPreview();
+
+    // ASR & Runtime settings
+    const asr = res.data.asr || {};
+    $('cfgAsrBackend').value = asr.backend || 'auto';
+    $('cfgAsrDevice').value = asr.device || 'auto';
+    $('cfgAsrCompute').value = asr.compute_type || 'auto';
+    $('cfgAsrWinModel').value = asr.windows_model || 'large-v3-turbo';
+    $('cfgAsrMacModel').value = asr.model || 'whisper-large-v3-turbo-4bit';
+    $('cfgAsrLang').value = asr.language || 'zh';
+    $('cfgModelCache').value = res.data.runtime?.model_cache || '';
+    $('cfgRuntimePython').value = res.data.runtime?.python || '';
+
+    // Frames & Retention
     $('cfgSampleSeconds').value = res.data.frames?.sample_seconds ?? 25;
-    $('cfgChunkSeconds').value = res.data.asr?.chunk_seconds ?? 300;
-    $('cfgAgentModel').value = `${res.data.agent?.model || 'gpt-6.1-terra'} / ${res.data.agent?.reasoning_effort || 'medium'}`;
+    $('cfgChunkSeconds').value = asr.chunk_seconds ?? 300;
     $('cfgDeleteMedia').checked = res.data.retention?.delete_media_after_verified_report !== false;
 
     const roots = res.data.extra_roots || [];
     $('cfgRootsList').innerHTML = roots.map((r) => `
       <div class="root-row">
         <code>${escapeHtml(r)}</code>
-        <button class="btn-inline" onclick="revealPath('${encodeURIComponent(r)}')">在 Finder 中打开</button>
+        <button class="btn-inline" onclick="revealPath('${encodeURIComponent(r)}')">打开所在文件夹</button>
       </div>
     `).join('') || '<div class="empty-hint">暂无目录</div>';
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function updateCodexCommandPreview() {
+  const bin = ($('cfgCodexBin')?.value || '').trim() || 'codex';
+  const sandbox = $('cfgCodexSandbox')?.value || 'workspace-write';
+  const profile = ($('cfgCodexProfile')?.value || '').trim();
+  const model = ($('cfgCodexModel')?.value || '').trim();
+  const effort = ($('cfgCodexEffort')?.value || '').trim();
+  const extra = ($('cfgCodexExtraArgs')?.value || '').trim();
+  const parts = [bin, '-a never exec', `--sandbox ${sandbox}`, '--skip-git-repo-check --ephemeral'];
+  if (profile) parts.push(`-p ${profile}`);
+  if (model) parts.push(`--model ${model}`);
+  if (effort) parts.push(`-c model_reasoning_effort="${effort}"`);
+  if (extra) parts.push(extra);
+  parts.push('--json -- -');
+  if ($('codexCmdPreview')) $('codexCmdPreview').textContent = parts.join(' ');
+}
+
+async function loadCodexModels() {
+  const banner = $('codexStatusBanner');
+  try {
+    const res = await api('/api/codex/models');
+    const d = res.data;
+    const dl = $('codexModelOptions');
+    dl.innerHTML = (d.models || []).map((m) =>
+      `<option value="${escapeHtml(m.slug)}">${escapeHtml(m.display_name)}${m.from_cache ? ' [本机已发现]' : ' [预设]'}</option>`
+    ).join('');
+
+    if (d.codex_bin) {
+      banner.className = 'codex-status-banner ok';
+      const defInfo = d.user_config_defaults?.model ? ` · 全局默认：${d.user_config_defaults.model}` : '';
+      const cacheInfo = d.cache_found ? `已从本机读取 ${d.models.filter((m) => m.from_cache).length} 个可用模型` : '未读取到 models_cache.json（可自由填写任意模型名）';
+      banner.innerHTML = `<span>✓ Codex CLI 就绪：<code>${escapeHtml(d.codex_bin)}</code> (${escapeHtml(d.version || 'OK')})${escapeHtml(defInfo)}</span><span>${escapeHtml(cacheInfo)}</span>`;
+    } else {
+      banner.className = 'codex-status-banner warn';
+      banner.textContent = '⚠ 未在 PATH 中检测到 codex CLI，请安装 @openai/codex 或在下方手动指定可执行文件路径。';
+    }
+    updateCodexCommandPreview();
+  } catch (err) {
+    banner.className = 'codex-status-banner warn';
+    banner.textContent = `Codex 检测异常：${err.message}`;
+  }
+}
+
+async function saveAllGlobalSettings() {
+  try {
+    await api('/api/config', {
+      method: 'POST',
+      body: JSON.stringify({
+        outputs_dir: $('cfgOutputsDir').value.trim(),
+        default_lesson: $('cfgDefaultLesson').value.trim(),
+        agent: {
+          codex_bin: $('cfgCodexBin').value.trim(),
+          model: $('cfgCodexModel').value.trim(),
+          reasoning_effort: $('cfgCodexEffort').value.trim(),
+          sandbox: $('cfgCodexSandbox').value,
+          profile: $('cfgCodexProfile').value.trim(),
+          strict_model_cache: $('cfgStrictModelCache').checked,
+          extra_args: $('cfgCodexExtraArgs').value.trim(),
+        },
+        asr: {
+          backend: $('cfgAsrBackend').value,
+          device: $('cfgAsrDevice').value,
+          compute_type: $('cfgAsrCompute').value,
+          windows_model: $('cfgAsrWinModel').value.trim(),
+          model: $('cfgAsrMacModel').value.trim(),
+          language: $('cfgAsrLang').value.trim() || 'zh',
+          chunk_seconds: parseInt($('cfgChunkSeconds').value || '300', 10),
+        },
+        runtime: {
+          model_cache: $('cfgModelCache').value.trim(),
+          python: $('cfgRuntimePython').value.trim(),
+        },
+        sample_seconds: parseInt($('cfgSampleSeconds').value || '25', 10),
+        delete_media_after_verified_report: $('cfgDeleteMedia').checked,
+      }),
+    });
+    toast('全局配置已保存，并已同步更新 .codex/config.toml！', 'ok');
+    await loadConfig();
+    await loadCodexModels();
+    await loadLessons(false);
+    loadDoctor();
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -1551,24 +1661,35 @@ function bindEvents() {
   $('btnRunDoctor').addEventListener('click', loadDoctor);
   $('btnPickOutputsNative').addEventListener('click', () => pickNative('folder', '选择全局默认课程保存目录', (p) => { $('cfgOutputsDir').value = p; }));
   $('btnBrowseOutputs').addEventListener('click', () => openFsBrowser({ mode: 'dir', title: '选择全局默认课程保存目录', startPath: $('cfgOutputsDir').value, onSelect: (p) => { $('cfgOutputsDir').value = p; } }));
-  $('btnSaveSettings').addEventListener('click', async () => {
+  $('btnBrowseModelCache').addEventListener('click', () => openFsBrowser({ mode: 'dir', title: '选择模型缓存目录', startPath: $('cfgModelCache').value, onSelect: (p) => { $('cfgModelCache').value = p; } }));
+  $('btnPickCodexBin').addEventListener('click', () => pickNative('file', '选择 Codex CLI 可执行文件', (p) => { $('cfgCodexBin').value = p; updateCodexCommandPreview(); }));
+  $('btnScanCodexModels').addEventListener('click', async () => {
+    await loadCodexModels();
+    toast('已刷新本机 Codex 模型列表', 'ok');
+  });
+  $('btnTestCodex').addEventListener('click', async () => {
     try {
-      await api('/api/config', {
+      const res = await api('/api/codex/test', {
         method: 'POST',
         body: JSON.stringify({
-          outputs_dir: $('cfgOutputsDir').value.trim(),
-          sample_seconds: parseInt($('cfgSampleSeconds').value || '25', 10),
-          chunk_seconds: parseInt($('cfgChunkSeconds').value || '300', 10),
-          delete_media_after_verified_report: $('cfgDeleteMedia').checked,
+          agent: {
+            codex_bin: $('cfgCodexBin').value.trim(),
+            model: $('cfgCodexModel').value.trim(),
+            reasoning_effort: $('cfgCodexEffort').value.trim(),
+          },
         }),
       });
-      toast('全局保存目录与参数已更新！', 'ok');
-      await loadConfig();
-      await loadLessons(false);
+      toast(`Codex CLI 测试通过：${res.data.version || res.data.codex_bin}`, 'ok');
     } catch (err) {
       toast(err.message, 'error');
     }
   });
+  ['cfgCodexBin', 'cfgCodexModel', 'cfgCodexEffort', 'cfgCodexSandbox', 'cfgCodexProfile', 'cfgCodexExtraArgs'].forEach((id) => {
+    $(id).addEventListener('input', updateCodexCommandPreview);
+    $(id).addEventListener('change', updateCodexCommandPreview);
+  });
+  $('btnSaveSettings').addEventListener('click', saveAllGlobalSettings);
+  $('btnSaveSettingsTop').addEventListener('click', saveAllGlobalSettings);
 
   // Built-in FS Browser controls
   $('btnFsGo').addEventListener('click', () => refreshFsBrowser($('fsCurrentInput').value.trim()));
