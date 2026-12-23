@@ -39,7 +39,10 @@ def fetch(request, part, state_path, state):
         with os.fdopen(fd, 'w') as handle:
             handle.write('\n'.join(lines) + '\n')
         try:
-            result = subprocess.run(['curl', '--disable', '--config', str(config)])
+            import shutil
+            curl_bin = shutil.which('curl.exe') if os.name == 'nt' else None
+            curl_bin = curl_bin or shutil.which('curl') or 'curl'
+            result = subprocess.run([curl_bin, '--disable', '--config', str(config)])
         except OSError as error:
             raise DownloadError('找不到curl。') from error
         finally:

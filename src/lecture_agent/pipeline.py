@@ -19,16 +19,21 @@ def save(path,data):
 
 def settings():return yaml.safe_load((PROJECT/'configs/default.yaml').read_text())
 
+def outputs_root(override=None):
+    raw=override or os.environ.get('LECTURE_AGENT_OUTPUTS_DIR') or settings().get('outputs_dir','outputs')
+    path=Path(raw).expanduser()
+    return (path if path.is_absolute() else PROJECT/path).resolve()
+
 def configuration(root):return yaml.safe_load((root/'lesson.yaml').read_text())
 
-def initialize(subject,week,session,title,date,roi):
+def initialize(subject,week,session,title,date,roi,output_dir=None):
     for value in (subject,title):
         if value in {'.','..'} or any(c in value for c in '/\\\0'):raise ValueError('课程名、核心内容不能包含路径分隔符')
     if week<1 or session<1:raise ValueError('周次与课次须为正整数')
     from datetime import date as date_type
     date_type.fromisoformat(date)
     if len(roi)!=4 or not (0<=roi[0]<roi[2] and 0<=roi[1]<roi[3]):raise ValueError('ROI应为x0 y0 x1 y1')
-    root=PROJECT/'outputs'/subject/f'第{week:02d}周（{session}）-{title}'
+    root=outputs_root(output_dir)/subject/f'第{week:02d}周（{session}）-{title}'
     if root.exists():raise ValueError('课程目录已存在；使用pipeline plan/run接续，不能重新初始化')
     for directory in DIRECTORIES:(root/directory).mkdir(parents=True,exist_ok=True)
     defaults=settings()
@@ -70,7 +75,9 @@ def ready(root,stage):
             if abs(data['duration']-duration)>.1:return False
             for number,chunk in enumerate(sorted(chunks)):
                 checkpoint=load(chunk)
-                if checkpoint.get('chunk_start')!=number*lesson['asr']['chunk_seconds'] or Path(checkpoint.get('model_source','')).name!=lesson['asr']['model']:return False
+                src=str(checkpoint.get('model_source',''))
+                valid_model=(Path(src).name==lesson['asr']['model']) or src.startswith('faster-whisper:') or (lesson['asr'].get('windows_model') and lesson['asr']['windows_model'] in src)
+                if checkpoint.get('chunk_start')!=number*lesson['asr']['chunk_seconds'] or not valid_model:return False
             marker=root/'04_transcripts/asr_complete.json';log=root/'04_transcripts/progress.log'
             completion=load(marker) if marker.exists() else {}
             finished=(completion.get('complete') is True and completion.get('chunks')==count and completion.get('segments')==len(data['segments'])) or (log.exists() and log.read_text().rstrip().endswith('COMPLETE '+str(len(data['segments']))))
@@ -155,17 +162,20 @@ def assets(root):
     shutil.copytree(source,destination)
 
 def ocr(root):
-    binary=Path(settings().get('runtime',{}).get('ocr_binary','~/.local/share/codex-course-tools/board-ocr')).expanduser()
-    if not binary.is_file():
-        compiler=shutil.which('swiftc')
-        if not compiler:raise RuntimeError('Apple Vision OCR需要macOS与swiftc')
-        binary.parent.mkdir(parents=True,exist_ok=True)
-        subprocess.run([compiler,str(PROJECT/'scripts/board_ocr.swift'),'-o',str(binary)],check=True)
     target=root/'03_board/raw/ocr_raw.jsonl'
     if target.exists():
         history=root/'_runs/pipeline/ocr_partial';history.mkdir(parents=True,exist_ok=True)
         target.rename(history/(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.jsonl'))
-    subprocess.run([str(binary),str(root/'02_frames/board'),str(target)],check=True)
+    if sys.platform=='darwin':
+        binary=Path(settings().get('runtime',{}).get('ocr_binary','~/.local/share/codex-course-tools/board-ocr')).expanduser()
+        if not binary.is_file():
+            compiler=shutil.which('swiftc')
+            if not compiler:raise RuntimeError('Apple Vision OCR需要macOS与swiftc')
+            binary.parent.mkdir(parents=True,exist_ok=True)
+            subprocess.run([compiler,str(PROJECT/'scripts/board_ocr.swift'),'-o',str(binary)],check=True)
+        subprocess.run([str(binary),str(root/'02_frames/board'),str(target)],check=True)
+    else:
+        subprocess.run([sys.executable,'-u',str(PROJECT/'scripts/board_ocr_windows.py'),str(root/'02_frames/board'),str(target)],cwd=PROJECT,check=True)
 
 def run(root):
     lesson=configuration(root)
@@ -206,6 +216,7 @@ def main():
     for key in ('subject','title','date'):init.add_argument('--'+key,required=True)
     init.add_argument('--week',required=True,type=int);init.add_argument('--session',required=True,type=int)
     init.add_argument('--roi',nargs=4,type=int,required=True)
+    init.add_argument('--output-dir',help='自定义保存根目录（默认读取configs/default.yaml的outputs_dir）')
     for action in ('plan','freeze','run'):
         item=sub.add_parser(action);item.add_argument('--lesson')
         if action=='run':item.add_argument('--foreground',action='store_true')
@@ -215,7 +226,7 @@ def main():
     document.add_argument('--printed-offset',type=int)
     cleanup=sub.add_parser('cleanup');cleanup.add_argument('--lesson')
     args=parser.parse_args()
-    if args.action=='init':print(initialize(args.subject,args.week,args.session,args.title,args.date,args.roi));return 0
+    if args.action=='init':print(initialize(args.subject,args.week,args.session,args.title,args.date,args.roi,output_dir=args.output_dir));return 0
     root=lesson_path(args.lesson)
     if args.action=='documents':
         lesson=configuration(root);item={'id':args.id,'path':str(args.source.expanduser().resolve()),'title':args.title,'role':'textbook',
@@ -239,7 +250,7 @@ def main():
         frozen=root/'_runs/pipeline/frozen.json'
         if frozen.exists() and load(frozen).get('fingerprint')==fingerprint(root) and all(ready(root,stage) for stage in STAGES):
             run(root);return 0
-        subprocess.run([str(PROJECT/'bin/lecture-agent'),'background','start','--lesson',str(root),'--stage','pipeline','--',sys.executable,
+        subprocess.run([sys.executable,'-m','lecture_agent.cli','background','start','--lesson',str(root),'--stage','pipeline','--',sys.executable,
                         '-m','lecture_agent.pipeline','run','--foreground','--lesson',str(root)],cwd=PROJECT,check=True)
     return 0
 

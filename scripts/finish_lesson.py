@@ -42,7 +42,10 @@ def main():
     state('整理转写及时间轴',completed_chunks=expected,frames=len(rows),board_images=len(rows))
     for script in ['clean_transcript.py','export_ocr.py','build_timeline.py']:run(script)
     subprocess.run([PYTHON,str(PROJECT/'scripts/prepare_media.py'),'--lesson',str(ROOT),'--stage','contacts'],check=True)
-    relative=str(ROOT.relative_to(PROJECT))
+    try:
+        relative=str(ROOT.relative_to(PROJECT))
+    except ValueError:
+        relative=str(ROOT)
     document_text='';document_images=[]
     if LESSON.get('documents',{}).get('sources'):
         from lecture_agent.documents import prepare,context
@@ -82,7 +85,7 @@ def main():
     execute(ROOT,'03_report',report,images=document_images,expected_outputs=expected_outputs,gates=gates)
     state('离线渲染与文件检查')
     run('render_report.py');run('build_catalog.py')
-    result=subprocess.run([str(PROJECT/'bin/lecture-agent'),'verify','--lesson',str(ROOT)],cwd=PROJECT)
+    result=subprocess.run([PYTHON,'-m','lecture_agent.cli','verify','--lesson',str(ROOT)],cwd=PROJECT)
     if result.returncode:raise RuntimeError('文件检查未通过；请修复后重新运行finish_lesson.py')
     limitations=['主干编修并非逐字人工听校','当前验证为教师机位MP4、本地MLX及Apple Vision路径']
     if not LESSON.get('documents',{}).get('sources'):limitations.append('未提供教材资料')

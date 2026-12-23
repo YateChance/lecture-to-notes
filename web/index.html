@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lecture to Notes · 本地可视化工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">LN</div>
+        <div>
+          <div class="brand-title">Lecture to Notes</div>
+          <div class="brand-sub"><span id="connDot" class="dot dot-ok"></span>本地可视化工作台 v2</div>
+        </div>
+      </div>
+
+      <!-- Active Save Directory Card -->
+      <div class="save-root-card" id="sidebarSaveCard" title="点击修改默认保存目录">
+        <div class="save-root-head">
+          <span class="save-root-label">默认保存目录</span>
+          <span class="save-root-action">更改 ›</span>
+        </div>
+        <div class="save-root-path" id="sidebarOutputsPath">读取中...</div>
+        <div class="save-root-disk" id="sidebarDiskInfo">--</div>
+      </div>
+
+      <div class="sidebar-cta-group">
+        <button class="btn btn-primary btn-block" id="navCatalog">
+          <span>🎓</span> 课程中心 · 选择下载与分析
+        </button>
+        <button class="btn btn-secondary btn-block" id="btnNewLesson">
+          <span>＋</span> 手动新建课程任务
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <input type="text" id="lessonSearch" placeholder="搜索本地课程任务...">
+      </div>
+
+      <div class="sidebar-section-label">
+        <span>本地任务列表</span>
+        <span class="badge-count" id="lessonCount">0</span>
+      </div>
+
+      <div class="lesson-list" id="lessonList">
+        <div class="empty-hint">暂无课程，点击上方「新建课程任务」开始</div>
+      </div>
+
+      <nav class="sidebar-footer">
+        <button class="nav-btn" data-view="doctor" id="navDoctor">
+          <span class="nav-icon">🩺</span>
+          <span>环境体检</span>
+          <span class="nav-pill" id="doctorBadge">--</span>
+        </button>
+        <button class="nav-btn" data-view="settings" id="navSettings">
+          <span class="nav-icon">📁</span>
+          <span>保存路径与设置</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-area">
+      <!-- View: Welcome / Empty State -->
+      <section class="view active" id="viewWelcome">
+        <div class="welcome-card">
+          <div class="welcome-badge">本地算力零 Token · Codex 定向精修 · 离线 KaTeX 交付</div>
+          <h1>课程视频转结构化笔记 · 可视化工作台</h1>
+          <p class="welcome-desc">
+            调用本机 FFmpeg、本地 GPU 语音识别（macOS Apple Silicon MLX / Windows NVIDIA RTX CUDA Faster-Whisper）、本地板书 OCR 与 Codex CLI，
+            全流程可视化追踪进度、拖拽框选板书区域、自由指定保存目录，并直接在网页内阅读离线讲解报告。
+          </p>
+          <div class="welcome-pipeline-preview">
+            <div class="mini-step"><span class="mini-num">1</span><strong>选保存目录 &amp; 建课</strong><small>支持任意本地路径 / 外接盘</small></div>
+            <div class="mini-arrow">→</div>
+            <div class="mini-step"><span class="mini-num">2</span><strong>导入视频 &amp; 框选板书</strong><small>本地文件或直链，拖框定 ROI</small></div>
+            <div class="mini-arrow">→</div>
+            <div class="mini-step"><span class="mini-num">3</span><strong>本地重算力预处理</strong><small>抽帧 / VAD / MLX ASR / OCR</small></div>
+            <div class="mini-arrow">→</div>
+            <div class="mini-step"><span class="mini-num">4</span><strong>Codex 核对与报告</strong><small>门禁校验 / KaTeX HTML / 冻结</small></div>
+          </div>
+          <div class="welcome-actions">
+            <button class="btn btn-primary btn-lg" id="welcomeCatalog">🎓 进入课程中心 · 选课下载与分析</button>
+            <button class="btn btn-secondary btn-lg" id="welcomeNewLesson">＋ 手动新建课程</button>
+            <button class="btn btn-secondary btn-lg" id="welcomeSetDir">📁 设置保存目录</button>
+            <button class="btn btn-ghost btn-lg" id="welcomeDoctor">🩺 检查本地环境</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Course Catalog, Selection & Download Hub -->
+      <section class="view" id="viewCatalog">
+        <div class="page-head">
+          <div>
+            <h1>课程中心 · 查看课程并选择下载与分析</h1>
+            <p class="card-sub">同步北航本学期全部课程与课次，或直接接收智学北航回放页视频流，勾选即可一键下载并运行完整笔记流水线</p>
+          </div>
+          <div class="btn-row">
+            <a class="btn btn-secondary" href="https://classroom.msa.buaa.edu.cn" target="_blank" rel="noopener">↗ 打开智学北航回放</a>
+            <button class="btn btn-primary" id="btnSyncBuaaCatalog">⟳ 同步我的北航课程</button>
+          </div>
+        </div>
+
+        <!-- BUAA SSO Login & Sync Card -->
+        <div class="card catalog-login-card" style="margin-bottom:18px">
+          <div class="catalog-login-row">
+            <div>
+              <div class="eyebrow">北航统一身份认证 · 课程课表同步</div>
+              <div id="buaaLoginSummary" style="font-weight:650;margin-top:4px">检测账号状态中...</div>
+              <div class="muted-note" id="buaaLoginHint">复用同级目录已保存凭证或输入北航学号密码，一键拉取全部课程与历次上课记录</div>
+            </div>
+            <div class="catalog-login-inputs" id="buaaCredForm">
+              <input type="text" id="buaaSidInput" placeholder="北航学号" style="width:150px">
+              <input type="password" id="buaaPwdInput" placeholder="统一认证密码" style="width:160px">
+              <button class="btn btn-primary" id="btnBuaaLogin">登录并拉取课程</button>
+              <button class="btn btn-secondary hidden" id="btnBuaaAutoLogin">使用已保存账号一键同步</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Pushed Streams from classroom.msa.buaa.edu.cn -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-head">
+            <div>
+              <h2>智学北航回放流接收区（教师机位 / PPT 机位分离）</h2>
+              <p class="card-sub">在浏览器打开 <code>classroom.msa.buaa.edu.cn</code> 任意课程回放页，运行下方一键抓取代码即可把当前课的视频流自动推送到这里，点击直接下载与分析</p>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="btnCopyGrabber">📋 复制回放页一键推送代码</button>
+              <button class="btn btn-ghost btn-sm" id="btnRefreshStreams">刷新</button>
+            </div>
+          </div>
+          <div id="pushedStreamsList" class="streams-grid">
+            <div class="empty-hint">暂未收到回放页推送的视频流。点击右上角「复制回放页一键推送代码」，在北航回放页 F12 控制台粘贴回车即可自动捕获教师机位 MP4。</div>
+          </div>
+        </div>
+
+        <!-- Sequential Batch Queue Banner -->
+        <div class="card hidden" id="batchQueueCard" style="margin-bottom:18px">
+          <div class="card-head">
+            <div>
+              <h2>批量下载与分析队列（顺序执行，防止并发爆显存）</h2>
+              <p class="card-sub">已选课程将按顺序逐节完成：初始化目录 → 校验下载 → 完整流水线分析</p>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnClearQueue">清理已完成记录</button>
+          </div>
+          <div id="batchQueueList" class="queue-list"></div>
+        </div>
+
+        <!-- Course & Session Selection Directory -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>本学期课程与课次清单 <span class="badge-count" id="catalogCourseCount">0 门课</span></h2>
+              <p class="card-sub">展开任意课程查看每一次课；每节课可绑定直链 MP4 / 推送流 / 本地视频，勾选后支持批量下载与分析</p>
+            </div>
+            <div class="btn-row">
+              <input type="text" id="catalogSearchInput" placeholder="筛选课程名 / 教师..." style="width:190px;padding:6px 10px;border:1px solid var(--border-strong);border-radius:7px">
+              <button class="btn btn-secondary btn-sm" id="btnBatchDownloadOnly" disabled>⬇ 批量仅下载 (<span id="selectedCount1">0</span>)</button>
+              <button class="btn btn-primary btn-sm" id="btnBatchDownloadAnalyze" disabled>▶ 批量下载并分析 (<span id="selectedCount2">0</span>)</button>
+            </div>
+          </div>
+          <div id="catalogCoursesContainer" class="catalog-courses">
+            <div class="empty-hint">点击上方「同步我的北航课程」或「使用已保存账号一键同步」即可加载本学期全部课程与课次；也可直接把本地课程目录放进保存路径中统一管理。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Lesson Workspace -->
+      <section class="view" id="viewLesson">
+        <header class="lesson-header">
+          <div class="lesson-title-wrap">
+            <div class="lesson-meta-row">
+              <span class="chip chip-subject" id="lhSubject">--</span>
+              <span class="chip" id="lhWeek">--</span>
+              <span class="chip" id="lhDate">--</span>
+              <span class="chip chip-status" id="lhStatus">--</span>
+              <span class="chip chip-frozen hidden" id="lhFrozen">❄ 缓存已冻结</span>
+              <span class="chip chip-cleaned hidden" id="lhCleaned">🧹 音视频已清理</span>
+            </div>
+            <h1 id="lhTitle">--</h1>
+            <div class="lesson-path-bar">
+              <span class="path-label">保存路径：</span>
+              <code id="lhPath">--</code>
+              <button class="btn-inline" id="btnRevealLesson">打开所在文件夹</button>
+            </div>
+          </div>
+
+          <div class="lesson-actions">
+            <button class="btn btn-primary" id="btnRunPipeline">▶ 一键接续运行</button>
+            <button class="btn btn-danger hidden" id="btnStopPipeline">■ 停止任务</button>
+            <button class="btn btn-secondary" id="btnVerify">✓ 校验</button>
+            <button class="btn btn-secondary" id="btnRender">⟳ 重渲染</button>
+            <button class="btn btn-secondary" id="btnFreeze">❄ 冻结缓存</button>
+            <button class="btn btn-ghost" id="btnCleanup" title="报告确认通过后清理大体积音视频">🧹 清理视频</button>
+          </div>
+        </header>
+
+        <!-- Lesson Sub-navigation Tabs -->
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-tab="pipeline">📊 流程表与实时进度</button>
+          <button class="tab-btn" data-tab="setup">🎬 素材 · 拖拽选 ROI · 教材</button>
+          <button class="tab-btn" data-tab="inspect">🖼️ 板书画廊与质量门禁</button>
+          <button class="tab-btn" data-tab="reader">📖 成果与报告阅读器</button>
+        </div>
+
+        <!-- TAB 1: Pipeline & Real-time Progress -->
+        <div class="tab-panel active" id="tab-pipeline">
+          <!-- Error Alert -->
+          <div class="alert alert-danger hidden" id="lessonErrorBanner"></div>
+
+          <!-- Hero Dual Progress Card -->
+          <div class="card progress-hero">
+            <div class="progress-hero-top">
+              <div>
+                <div class="eyebrow">总体流水线进度 <span class="live-pill hidden" id="liveRunningPill">● 后台运行中</span></div>
+                <div class="progress-headline">
+                  <span class="big-pct" id="overallPct">0%</span>
+                  <span class="stage-summary" id="overallStageText">等待开始</span>
+                </div>
+                <div class="muted-note" id="lessonNote">--</div>
+              </div>
+              <div class="kpi-strip">
+                <div class="kpi-box">
+                  <div class="kpi-label">本地预处理</div>
+                  <div class="kpi-val" id="kpiLocalPct">0%</div>
+                </div>
+                <div class="kpi-box">
+                  <div class="kpi-label">Codex 精修</div>
+                  <div class="kpi-val" id="kpiSemanticPct">0%</div>
+                </div>
+                <div class="kpi-box">
+                  <div class="kpi-label">ASR 分块</div>
+                  <div class="kpi-val" id="kpiAsr">0/0</div>
+                </div>
+                <div class="kpi-box">
+                  <div class="kpi-label">抽帧 / OCR</div>
+                  <div class="kpi-val" id="kpiFrames">0 / 0</div>
+                </div>
+                <div class="kpi-box">
+                  <div class="kpi-label">运行耗时</div>
+                  <div class="kpi-val" id="kpiElapsed">--</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dual-bar-wrap">
+              <div class="bar-row">
+                <span class="bar-label">综合进度</span>
+                <div class="progress-track lg"><div class="progress-fill" id="overallBarFill" style="width:0%"></div></div>
+                <span class="bar-num" id="overallBarNum">0%</span>
+              </div>
+              <div class="bar-split">
+                <div class="bar-row">
+                  <span class="bar-label">本地零 Token 阶段（下载/音轨/抽帧/VAD/ASR/OCR）</span>
+                  <div class="progress-track"><div class="progress-fill fill-local" id="localBarFill" style="width:0%"></div></div>
+                  <span class="bar-num" id="localBarNum">0%</span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">Codex 语义精修与交付（板书核对/Record/报告/冻结）</span>
+                  <div class="progress-track"><div class="progress-fill fill-codex" id="semanticBarFill" style="width:0%"></div></div>
+                  <span class="bar-num" id="semanticBarNum">0%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Visual Multi-Track Pipeline DAG -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>可视化流程拓扑图</h2>
+                <p class="card-sub">本地重算力轨道与教材轨道汇总至 Codex 语义核对与离线交付，支持断点复用</p>
+              </div>
+              <div class="legend">
+                <span class="leg-item"><i class="leg-dot st-completed"></i>已完成</span>
+                <span class="leg-item"><i class="leg-dot st-running"></i>运行中</span>
+                <span class="leg-item"><i class="leg-dot st-partial"></i>断点保留</span>
+                <span class="leg-item"><i class="leg-dot st-pending"></i>待运行</span>
+                <span class="leg-item"><i class="leg-dot st-failed"></i>失败</span>
+              </div>
+            </div>
+            <div class="dag-container" id="pipelineDag"></div>
+          </div>
+
+          <!-- Detailed Stage Flow Table -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>阶段流程表</h2>
+                <p class="card-sub">完整 11 个固定阶段状态、算力来源、真实进度条与门禁说明</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btnRefreshDetail">刷新状态</button>
+            </div>
+            <div class="table-wrap">
+              <table class="flow-table">
+                <thead>
+                  <tr>
+                    <th style="width:52px">#</th>
+                    <th>阶段名称</th>
+                    <th>执行引擎</th>
+                    <th>算力来源</th>
+                    <th style="width:190px">阶段进度</th>
+                    <th>当前状态</th>
+                    <th>详细信息 / 产出</th>
+                  </tr>
+                </thead>
+                <tbody id="flowTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ASR Chunk Heatmap + Live Log Split -->
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>ASR 5分钟分段热力进度</h2>
+                  <p class="card-sub">每完成一块立即落盘检查点，中断后自动跳过已完成块</p>
+                </div>
+                <span class="chip" id="asrSummaryChip">0 / 0</span>
+              </div>
+              <div class="chunk-grid" id="asrChunkGrid">
+                <div class="empty-hint">音轨抽取完成后将显示所有 5 分钟分块</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>实时后台日志</h2>
+                  <p class="card-sub">通过 SSE 实时追踪后台任务输出</p>
+                </div>
+                <div class="log-controls">
+                  <select id="logSourceSelect">
+                    <option value="worker">Worker 实时日志</option>
+                    <option value="asr">ASR progress.log</option>
+                    <option value="supervisor">Supervisor 监督日志</option>
+                  </select>
+                  <button class="btn btn-ghost btn-sm" id="btnCopyLog">复制</button>
+                </div>
+              </div>
+              <pre class="log-console" id="liveLogConsole">暂无运行日志。点击右上角「一键接续运行」或导入视频后，此处将实时输出进度。</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Media, Visual ROI & Textbook -->
+        <div class="tab-panel" id="tab-setup">
+          <div class="grid-2">
+            <!-- Video Import / Download -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>1. 原视频导入或直链下载</h2>
+                  <p class="card-sub">支持本地 MP4/MKV/MOV 直接导入，或粘贴北航课堂签名 MP4 直链断点续传</p>
+                </div>
+                <span class="chip" id="videoReadyChip">未登记</span>
+              </div>
+              <div class="form-group">
+                <label>视频来源（本地文件路径 或 HTTP(S) 直链）</label>
+                <div class="input-row">
+                  <input type="text" id="setupVideoSource" placeholder="/path/to/lecture.mp4 或 https://resource.msa.buaa.edu.cn/...">
+                  <button class="btn btn-secondary" id="btnPickVideoNative">系统选择</button>
+                  <button class="btn btn-ghost" id="btnBrowseVideo">浏览</button>
+                </div>
+              </div>
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="setupContinuePipeline" checked> 下载/导入校验通过后，自动接续完整流水线（无需人工守候）</label>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-primary" id="btnStartDownload">登记视频并开始处理</button>
+                <button class="btn btn-secondary" id="btnLoadPreviewFromSource">加载视频画面以框选 ROI</button>
+              </div>
+              <div class="info-box hidden" id="downloadPlanMsg"></div>
+            </div>
+
+            <!-- Textbook PDF Setup -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>3. 教材 PDF 页级解析（可选）</h2>
+                  <p class="card-sub">显式指定物理页范围与重点公式页图；不配置也可完整跑通视频主流程</p>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>教材 PDF 文件路径</label>
+                <div class="input-row">
+                  <input type="text" id="docPdfPath" placeholder="/path/to/textbook.pdf">
+                  <button class="btn btn-secondary" id="btnPickPdfNative">系统选择</button>
+                  <button class="btn btn-ghost" id="btnBrowsePdf">浏览</button>
+                </div>
+                <div class="field-hint" id="docPdfMeta">选择 PDF 后将自动读取总页数</div>
+              </div>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label>资料 ID（英文/数字）</label>
+                  <input type="text" id="docId" value="textbook">
+                </div>
+                <div class="form-group">
+                  <label>教材名称</label>
+                  <input type="text" id="docTitle" placeholder="例如：非线性动力学与混沌">
+                </div>
+              </div>
+              <div class="form-grid-3">
+                <div class="form-group">
+                  <label>PDF 物理页区间</label>
+                  <input type="text" id="docPageRanges" placeholder="如 10-20, 35-40">
+                </div>
+                <div class="form-group">
+                  <label>重点页面图（可选）</label>
+                  <input type="text" id="docVisualPages" placeholder="如 10, 15, 20">
+                </div>
+                <div class="form-group">
+                  <label>印刷页偏移量（可选）</label>
+                  <input type="number" id="docPrintedOffset" placeholder="物理页 - 印刷页">
+                </div>
+              </div>
+              <button class="btn btn-secondary" id="btnSaveDocument">解析并挂载教材证据</button>
+              <div id="configuredDocsList" class="docs-list"></div>
+            </div>
+          </div>
+
+          <!-- Visual ROI Drag-to-Select Studio -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>2. 可视化拖拽框选板书区域 (ROI)</h2>
+                <p class="card-sub">在课程画面上直接按住鼠标拖拽框选黑板/白板范围，无需手算像素坐标</p>
+              </div>
+              <div class="roi-quick-btns">
+                <button class="btn btn-ghost btn-sm" id="btnRoiFull">全画面</button>
+                <button class="btn btn-secondary btn-sm" id="btnLoadLessonVideoFrame">从已登记视频抽预览帧</button>
+              </div>
+            </div>
+
+            <div class="roi-workspace">
+              <div class="roi-canvas-panel">
+                <div class="roi-stage" id="roiStage">
+                  <div class="roi-placeholder" id="roiPlaceholder">
+                    点击「从已登记视频抽预览帧」或先在上方选择本地视频后加载画面，即可用鼠标直接拖框选择板书区域
+                  </div>
+                  <img id="roiImage" class="hidden" alt="视频预览帧">
+                  <canvas id="roiCanvas" class="hidden"></canvas>
+                </div>
+                <div class="roi-scrubber hidden" id="roiScrubberBar">
+                  <span>切换预览时间点：</span>
+                  <button class="btn-chip" data-pct="0.1">10%</button>
+                  <button class="btn-chip" data-pct="0.25">25%</button>
+                  <button class="btn-chip" data-pct="0.5">50%</button>
+                  <button class="btn-chip" data-pct="0.75">75%</button>
+                  <input type="number" id="roiTimestampInput" min="0" step="10" style="width:90px" placeholder="秒">
+                  <button class="btn btn-ghost btn-sm" id="btnSeekPreview">跳转抽帧</button>
+                  <span class="muted-note" id="roiVideoDimLabel"></span>
+                </div>
+              </div>
+
+              <div class="roi-controls-panel">
+                <h3>ROI 坐标与抽帧参数</h3>
+                <div class="form-grid-2">
+                  <div class="form-group"><label>左上角 X0</label><input type="number" id="roiX0" min="0"></div>
+                  <div class="form-group"><label>左上角 Y0</label><input type="number" id="roiY0" min="0"></div>
+                  <div class="form-group"><label>右下角 X1</label><input type="number" id="roiX1" min="1"></div>
+                  <div class="form-group"><label>右下角 Y1</label><input type="number" id="roiY1" min="1"></div>
+                </div>
+                <div class="form-group">
+                  <label>抽帧间隔（秒）</label>
+                  <input type="number" id="roiSampleSeconds" min="5" max="120" value="25">
+                </div>
+                <div class="roi-size-readout" id="roiSizeReadout">选区尺寸：--</div>
+                <button class="btn btn-primary btn-block" id="btnSaveRoi">保存 ROI 与抽帧设置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Visual Board Gallery & Quality Gates -->
+        <div class="tab-panel" id="tab-inspect">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>质量门禁与完整性校验</h2>
+                  <p class="card-sub">来自 09_quality/ 各门禁与本地链接检查结果</p>
+                </div>
+                <button class="btn btn-secondary btn-sm" id="btnInspectVerify">立即运行校验</button>
+              </div>
+              <div class="gates-grid" id="qualityGatesGrid"></div>
+              <div id="qualityErrorsBox" class="hidden"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>存疑项清单 (Uncertainties)</h2>
+                  <p class="card-sub">语音模糊、遮挡板书或公式待核查条目保留在此，绝不静默伪造</p>
+                </div>
+                <span class="chip" id="uncertaintiesCount">0 条</span>
+              </div>
+              <div class="uncertainties-list" id="uncertaintiesList">
+                <div class="empty-hint">暂无存疑记录</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>板书抽帧与 Apple Vision OCR 对照画廊</h2>
+                <p class="card-sub">点击图片可放大查看全画面原图</p>
+              </div>
+              <div class="input-row" style="width:auto">
+                <input type="text" id="frameSearchInput" placeholder="按时间戳或 OCR 文本筛选..." style="width:240px">
+                <button class="btn btn-ghost btn-sm" id="btnReloadFrames">刷新画廊</button>
+              </div>
+            </div>
+            <div class="frames-grid" id="framesGallery">
+              <div class="empty-hint">抽帧完成后将在此展示所有板书裁剪图与 OCR 候选文本</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: Deliverable Reader -->
+        <div class="tab-panel" id="tab-reader">
+          <div class="card reader-card">
+            <div class="reader-toolbar">
+              <div class="artifact-pills" id="artifactPills"></div>
+              <div class="reader-tools-right">
+                <a class="btn btn-secondary btn-sm hidden" id="btnOpenArtifactTab" target="_blank" rel="noopener">↗ 新标签页全屏打开</a>
+              </div>
+            </div>
+            <div class="reader-stage" id="readerStage">
+              <div class="empty-hint">当前课程尚未生成 HTML 报告或文档；流水线完成后可在此直接阅读带 KaTeX 公式的离线讲解报告。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Environment Doctor -->
+      <section class="view" id="viewDoctor">
+        <div class="page-head">
+          <div>
+            <h1>本地运行环境体检 (`doctor`)</h1>
+            <p class="card-sub">实时检测本机 Python、FFmpeg、MLX Whisper 权重、Apple Vision OCR、Poppler、KaTeX 与 Codex CLI</p>
+          </div>
+          <button class="btn btn-primary" id="btnRunDoctor">⟳ 重新检测</button>
+        </div>
+
+        <div class="doctor-summary-bar card" id="doctorSummaryBar"></div>
+        <div class="doctor-grid" id="doctorChecksGrid"></div>
+      </section>
+
+      <!-- View: Global Save Path & Settings -->
+      <section class="view" id="viewSettings">
+        <div class="page-head">
+          <div>
+            <h1>保存路径与全局设置</h1>
+            <p class="card-sub">可视化配置课程产物保存目录（支持本地任意目录或外接硬盘），同步写入 configs/default.yaml</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>默认课程保存地址 (`outputs_dir`)</h2>
+          <p class="card-sub">新建课程将默认保存在此目录下（结构为 <code>保存目录/课程名/第XX周（i）-核心内容/</code>）。更换保存目录不会丢失旧目录里已有的课程索引。</p>
+          <div class="form-group">
+            <label>当前默认保存路径</label>
+            <div class="input-row">
+              <input type="text" id="cfgOutputsDir" placeholder="/Users/.../LectureNotes">
+              <button class="btn btn-primary" id="btnPickOutputsNative">📂 系统弹窗选文件夹</button>
+              <button class="btn btn-secondary" id="btnBrowseOutputs">🗂️ 内置目录浏览</button>
+            </div>
+            <div class="field-hint" id="cfgDiskReadout">--</div>
+          </div>
+
+          <div class="form-group">
+            <label>已纳入索引的所有课程根目录</label>
+            <div class="roots-list" id="cfgRootsList"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>流水线默认参数</h2>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>默认抽帧间隔（秒）</label>
+              <input type="number" id="cfgSampleSeconds" min="5" max="120" value="25">
+            </div>
+            <div class="form-group">
+              <label>ASR 分块窗口（秒）</label>
+              <input type="number" id="cfgChunkSeconds" min="60" max="900" value="300">
+            </div>
+            <div class="form-group">
+              <label>固定语义模型（只读）</label>
+              <input type="text" id="cfgAgentModel" readonly>
+            </div>
+          </div>
+          <div class="checkbox-row">
+            <label>
+              <input type="checkbox" id="cfgDeleteMedia" checked>
+              报告、教材融合与本地链接全部校验通过后，自动清理课目录内大体积音视频（保留 SHA-256、转写、板书图与离线报告）
+            </label>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnSaveSettings">💾 保存全局设置</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: New Lesson Wizard -->
+  <div class="modal-backdrop hidden" id="modalNewLesson">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2>新建课程处理任务</h2>
+        <button class="modal-close" data-close="modalNewLesson">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>课程名称 *</label>
+            <input type="text" id="nlSubject" placeholder="例如：动力系统 / 高等数学">
+          </div>
+          <div class="form-group">
+            <label>本节核心内容 *</label>
+            <input type="text" id="nlTitle" placeholder="例如：圆上振子与二维线性系统">
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label>周次 *</label>
+            <input type="number" id="nlWeek" min="1" value="1">
+          </div>
+          <div class="form-group">
+            <label>当周第几次课 *</label>
+            <input type="number" id="nlSession" min="1" value="1">
+          </div>
+          <div class="form-group">
+            <label>授课日期 *</label>
+            <input type="date" id="nlDate">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>本节课保存根目录（可视化设置保存地址）</label>
+          <div class="input-row">
+            <input type="text" id="nlOutputDir" placeholder="留空则使用全局默认保存目录">
+            <button class="btn btn-secondary" id="btnNlPickDir">系统选择</button>
+            <button class="btn btn-ghost" id="btnNlBrowseDir">浏览</button>
+          </div>
+          <div class="field-hint">最终将创建：<code id="nlPreviewPath">--</code></div>
+        </div>
+
+        <div class="form-group">
+          <label>视频来源（可选，支持本地文件或直链 HTTP；也可建课后再导入）</label>
+          <div class="input-row">
+            <input type="text" id="nlSource" placeholder="/path/to/video.mp4 或 https://...">
+            <button class="btn btn-secondary" id="btnNlPickVideo">系统选视频</button>
+            <button class="btn btn-ghost" id="btnNlBrowseVideo">浏览</button>
+          </div>
+        </div>
+
+        <div class="form-grid-4">
+          <div class="form-group"><label>ROI X0</label><input type="number" id="nlRoiX0" value="0"></div>
+          <div class="form-group"><label>ROI Y0</label><input type="number" id="nlRoiY0" value="0"></div>
+          <div class="form-group"><label>ROI X1</label><input type="number" id="nlRoiX1" value="1920"></div>
+          <div class="form-group"><label>ROI Y1</label><input type="number" id="nlRoiY1" value="1080"></div>
+        </div>
+
+        <div class="checkbox-row">
+          <label><input type="checkbox" id="nlAutoRun" checked> 如果填写了视频来源，建课后立即导入/下载并自动启动完整流水线</label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="modalNewLesson">取消</button>
+        <button class="btn btn-primary" id="btnConfirmNewLesson">创建课程任务</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Visual Local Directory & File Browser -->
+  <div class="modal-backdrop hidden" id="modalFsBrowser">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2 id="fsModalTitle">选择本地目录</h2>
+        <button class="modal-close" data-close="modalFsBrowser">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="fs-shortcuts" id="fsShortcuts"></div>
+        <div class="fs-bar">
+          <button class="btn btn-ghost btn-sm" id="btnFsUp">↑ 上一级</button>
+          <input type="text" id="fsCurrentInput" placeholder="输入绝对路径并回车">
+          <button class="btn btn-ghost btn-sm" id="btnFsGo">跳转</button>
+          <button class="btn btn-secondary btn-sm" id="btnFsMkdir">＋ 新建文件夹</button>
+        </div>
+        <div class="fs-meta" id="fsMetaInfo">--</div>
+        <div class="fs-list" id="fsEntryList"></div>
+      </div>
+      <div class="modal-foot">
+        <span class="fs-selected-hint" id="fsSelectedHint">当前目录</span>
+        <div class="btn-row">
+          <button class="btn btn-ghost" data-close="modalFsBrowser">取消</button>
+          <button class="btn btn-primary" id="btnFsConfirm">选择此位置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Frame Lightbox -->
+  <div class="modal-backdrop hidden" id="modalLightbox">
+    <div class="modal modal-xl">
+      <div class="modal-head">
+        <h2 id="lbTitle">板书帧详情</h2>
+        <button class="modal-close" data-close="modalLightbox">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="lb-toggle-row">
+          <button class="btn btn-secondary btn-sm" id="btnLbBoard">板书裁剪图</button>
+          <button class="btn btn-ghost btn-sm" id="btnLbFull">全画面原图</button>
+        </div>
+        <div class="lb-img-wrap"><img id="lbImage" alt="板书预览"></div>
+        <div class="lb-ocr-box">
+          <strong>Apple Vision OCR 原文候选：</strong>
+          <div id="lbOcrText">--</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ import uuid
 
 from adapters import ADAPTERS
 from common import (PROJECT, VIDEO_SUFFIXES, DownloadError, destination, http_url,
-                    now, private_json, probe_video, redacted_url, sha256)
+                    now, outputs_root, private_json, probe_video, redacted_url, sha256)
 
 
 def profile_for(source):
@@ -55,7 +55,7 @@ def make_plan(source, lesson, project=PROJECT):
         request.update(adapter='local_file', local_file=str(local), filename='lecture' + local.suffix.lower())
     # Validate output location even when browser discovery is still pending.
     destination(request, project)
-    file = project / 'outputs/.download_requests' / f'{uuid.uuid4().hex}.json'
+    file = outputs_root(project) / '.download_requests' / f'{uuid.uuid4().hex}.json'
     private_json(file, request)
     return {'route': route, 'profile': profile['id'], 'request_file': str(file),
             'supported_adapters': sorted(ADAPTERS), 'workflow': profile['workflow'],
@@ -126,7 +126,8 @@ def perform(request, project=PROJECT, restart=False):
         info = ADAPTERS[adapter](request, part, state_path, state)
         if not part.is_file() or not part.stat().st_size:
             raise DownloadError('没有取得视频数据。')
-        os.chmod(part, 0o600)
+        if sys.platform != 'win32':
+            os.chmod(part, 0o600)
         probe = probe_video(part, request.get('expected'))
         checksum = sha256(part)
         media = urlsplit(request.get('media_url') or '')
@@ -141,8 +142,13 @@ def perform(request, project=PROJECT, restart=False):
                    'media_identity_sha256': identity, 'probe': probe, 'transport': info,
                    'verification_scope': '容器、视频轨、时长、可选预期大小/时长及SHA-256；未逐帧完整解码。'}
         # Same filesystem: link() atomically refuses any existing final destination.
-        os.link(part, target)
-        part.unlink()
+        try:
+            os.link(part, target)
+            part.unlink()
+        except OSError:
+            if target.exists():
+                raise DownloadError('目标视频已存在，不会覆写；请使用其他文件名。')
+            os.replace(part, target)
         receipts = lesson / '00_sources/downloads'
         private_json(receipts / (receipt['source_id'] + '.json'), receipt)
         sources = lesson / '00_sources/sources.jsonl'

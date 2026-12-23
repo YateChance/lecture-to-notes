@@ -5,7 +5,11 @@ runtime:
   python: ~/.local/share/codex-course-tools/venv/bin/python
   model_cache: ~/.local/share/codex-course-tools/models
 asr:
+  backend: auto
   model: whisper-large-v3-turbo-4bit
+  windows_model: large-v3-turbo
+  device: auto
+  compute_type: auto
   language: zh
   chunk_seconds: 300
 frames:

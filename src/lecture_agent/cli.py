@@ -20,9 +20,15 @@ def settings():
     return yaml.safe_load((PROJECT / 'configs/default.yaml').read_text())
 
 
+def outputs_root():
+    raw = os.environ.get('LECTURE_AGENT_OUTPUTS_DIR') or settings().get('outputs_dir', 'outputs')
+    path = Path(raw).expanduser()
+    return (path if path.is_absolute() else PROJECT / path).resolve()
+
+
 def lesson_path(value):
     requested = Path(value or settings()['default_lesson']).expanduser()
-    path = (requested if requested.is_absolute() else PROJECT / 'outputs' / requested).resolve()
+    path = (requested if requested.is_absolute() else outputs_root() / requested).resolve()
     if not (path / 'lesson.yaml').is_file():
         raise ValueError(f'找不到课程: {path}')
     return path
@@ -174,13 +180,22 @@ def main():
     if options.command == 'doctor':
         import importlib.util
         cache = Path(settings()['runtime']['model_cache']).expanduser()
-        result = {'project': str(PROJECT), 'python': sys.executable,
+        pkgs = {name: importlib.util.find_spec(name) is not None
+                for name in ['mlx_whisper', 'faster_whisper', 'silero_vad', 'rapidocr_onnxruntime', 'easyocr', 'PIL', 'markdown2', 'matplotlib', 'torch']}
+        cuda_available = False
+        if pkgs.get('torch'):
+            try:
+                import torch
+                cuda_available = bool(torch.cuda.is_available())
+            except Exception:
+                pass
+        result = {'project': str(PROJECT), 'platform': sys.platform, 'python': sys.executable,
                   'ffmpeg': shutil.which('ffmpeg'), 'ffprobe': shutil.which('ffprobe'),
-                  'node': shutil.which('node'), 'model_cache': str(cache),
+                  'node': shutil.which('node'), 'nvidia_smi': shutil.which('nvidia-smi'),
+                  'cuda_available': cuda_available, 'model_cache': str(cache),
                   'codex': shutil.which('codex'), 'semantic_agent': settings().get('agent'),
                   'asr_model_present': (cache / settings()['asr']['model'] / 'weights.safetensors').is_file(),
-                  'packages': {name: importlib.util.find_spec(name) is not None
-                               for name in ['mlx_whisper', 'silero_vad', 'PIL', 'markdown2', 'matplotlib']}}
+                  'packages': pkgs}
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     lesson = lesson_path(options.lesson)

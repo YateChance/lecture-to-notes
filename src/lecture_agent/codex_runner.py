@@ -36,6 +36,9 @@ def execute(lesson,task,prompt,images=(),expected_outputs=(),gates=None):
         folder.mkdir()
     (folder/'prompt.md').write_text(prompt)
     command=[executable,'-a','never','exec','--sandbox','workspace-write','--skip-git-repo-check','--ephemeral','-C',str(PROJECT),'--model',model,'-c',f'model_reasoning_effort="{effort}"','--json','--output-last-message',str(folder/'last_message.md')]
+    lesson_resolved=lesson.resolve()
+    if not lesson_resolved.is_relative_to(PROJECT.resolve()):
+        command.extend(['--add-dir',str(lesson_resolved)])
     for image in images:command.extend(['--image',str(image)])
     command.extend(['--','-'])
     metadata={'model':model,'reasoning_effort':effort,'command':command,'task':task,'prompt_sha256':digest,'started_at':datetime.now(timezone.utc).isoformat(),'status':'running','images':[str(p.relative_to(lesson)) for p in images]}
@@ -58,7 +61,8 @@ def execute(lesson,task,prompt,images=(),expected_outputs=(),gates=None):
     completion.write_text(json.dumps(metadata,ensure_ascii=False,indent=2));return metadata
 
 def main():
+    from .cli import lesson_path
     parser=argparse.ArgumentParser();parser.add_argument('--lesson',required=True);parser.add_argument('--task',required=True);parser.add_argument('--prompt',type=Path,required=True)
-    args=parser.parse_args();execute((PROJECT/'outputs'/args.lesson).resolve(),args.task,args.prompt.read_text())
+    args=parser.parse_args();execute(lesson_path(args.lesson),args.task,args.prompt.read_text())
 
 if __name__=='__main__':main()

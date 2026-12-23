@@ -4,13 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lecture-to-notes"
-version = "0.1.0"
-description = "Local lecture materials with Codex-assisted editing and reports"
+version = "0.2.0"
+description = "Cross-platform local lecture processing workbench (macOS Apple Silicon & Windows RTX GPU) with visual Web Studio and Codex-assisted editing"
 requires-python = ">=3.12"
-dependencies = ["PyYAML>=6", "Pillow", "markdown2"]
+dependencies = ["PyYAML>=6", "Pillow", "markdown2", "numpy"]
 
 [project.optional-dependencies]
 asr = ["mlx-whisper==0.4.3", "silero-vad==6.2.3"]
+rtx = ["faster-whisper>=1.1.0", "silero-vad==6.2.3", "rapidocr-onnxruntime>=1.4.0"]
+rtx-easyocr = ["faster-whisper>=1.1.0", "silero-vad==6.2.3", "easyocr>=1.7.1"]
 figures = ["matplotlib"]
 
 [project.scripts]

@@ -60,22 +60,45 @@ def redacted_url(value):
     return urlunsplit((parsed.scheme, parsed.netloc.rsplit('@', 1)[-1], path, query, ''))
 
 
+def outputs_root(project=PROJECT):
+    raw = None
+    if Path(project).resolve() == PROJECT.resolve():
+        raw = os.environ.get('LECTURE_AGENT_OUTPUTS_DIR')
+    cfg = Path(project) / 'configs/default.yaml'
+    if not raw and cfg.is_file():
+        for line in cfg.read_text().splitlines():
+            stripped = line.strip()
+            if stripped.startswith('outputs_dir:'):
+                raw = stripped.split(':', 1)[1].strip().strip('\'"')
+                break
+    path = Path(raw or 'outputs').expanduser()
+    return (path if path.is_absolute() else Path(project) / path).resolve()
+
+
 def destination(request, project=PROJECT):
-    relative = Path(request.get('lesson', ''))
-    if not str(request.get('lesson', '')).strip() or relative.is_absolute() or '..' in relative.parts:
-        raise DownloadError('lesson必须为outputs下的课程相对路径。')
-    outputs = (project / 'outputs').resolve()
-    lesson = (outputs / relative).resolve()
-    if not lesson.is_relative_to(outputs) or lesson == outputs:
-        raise DownloadError('课程目录必须位于项目outputs内部。')
+    raw_lesson = str(request.get('lesson', '')).strip()
+    relative = Path(raw_lesson).expanduser()
+    if not raw_lesson or '..' in relative.parts:
+        raise DownloadError('lesson路径无效，不能包含上级目录跳转。')
+    outputs = outputs_root(project)
+    if relative.is_absolute():
+        lesson = relative.resolve()
+        if not (lesson / 'lesson.yaml').is_file():
+            raise DownloadError('绝对路径课程目录必须已通过init初始化（包含lesson.yaml）。')
+        boundary = lesson
+    else:
+        lesson = (outputs / relative).resolve()
+        if not lesson.is_relative_to(outputs) or lesson == outputs:
+            raise DownloadError('课程目录必须位于outputs目录内部。')
+        boundary = outputs
     name = request.get('filename', 'lecture.mp4')
     if not isinstance(name, str) or Path(name).name != name or Path(name).suffix.lower() not in VIDEO_SUFFIXES:
         raise DownloadError('filename必须是单个视频文件名，例如lecture.mp4。')
     folder = lesson / '00_sources/video'
     folder.mkdir(parents=True, exist_ok=True)
     folder = folder.resolve()
-    if not folder.is_relative_to(outputs):
-        raise DownloadError('视频目录不能通过符号链接写到outputs之外。')
+    if not folder.is_relative_to(boundary):
+        raise DownloadError('视频目录不能通过符号链接写到目标课程目录之外。')
     return lesson, folder / name
 
 

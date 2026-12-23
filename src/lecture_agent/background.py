@@ -26,9 +26,26 @@ def snapshot(lesson,log):
     except (OSError,ValueError):pass
     return progress
 
+def pid_alive(pid):
+    if not pid or int(pid)<=0:return False
+    if sys.platform=='win32':
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION=0x1000
+        handle=ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,False,int(pid))
+        if not handle:return False
+        code=ctypes.c_ulong()
+        ok=ctypes.windll.kernel32.GetExitCodeProcess(handle,ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return bool(ok and code.value==259)
+    try:
+        os.kill(int(pid),0);return True
+    except ProcessLookupError:return False
+    except PermissionError:return True
+
 def supervise(job):
-    os.umask(0o077)
-    config=json.loads((job/'request.json').read_text())
+    if sys.platform!='win32':
+        os.umask(0o077)
+    config=json.loads((job/'request.json').read_text(encoding='utf-8'))
     lesson=Path(config['lesson']);log=job/'worker.log'
     interval=config['report_interval_seconds'];check=config['process_check_seconds']
     state={**config,'status':'starting','supervisor_pid':os.getpid(),'started_at':now()}
@@ -98,9 +115,14 @@ def main():
             request['continuation_command']=[sys.executable,'-m','lecture_agent.pipeline','run','--foreground','--lesson',str(lesson)]
         write(job/'request.json',request)
         write(job/'status.json',{**request,'status':'queued'})
+        popen_kwargs={'cwd':PROJECT,'stdin':subprocess.DEVNULL,'stderr':subprocess.STDOUT,'close_fds':True}
+        if sys.platform=='win32':
+            popen_kwargs['creationflags']=subprocess.CREATE_NEW_PROCESS_GROUP|subprocess.DETACHED_PROCESS
+        else:
+            popen_kwargs['start_new_session']=True
         with (job/'supervisor.log').open('ab') as stream:
-            process=subprocess.Popen([sys.executable,'-m','lecture_agent.background','worker','--job',str(job)],cwd=PROJECT,
-                                     stdin=subprocess.DEVNULL,stdout=stream,stderr=subprocess.STDOUT,start_new_session=True,close_fds=True)
+            popen_kwargs['stdout']=stream
+            process=subprocess.Popen([sys.executable,'-m','lecture_agent.background','worker','--job',str(job)],**popen_kwargs)
         print(json.dumps({'job_id':identifier,'supervisor_pid':process.pid,'report_interval_minutes':interval/60,
                           'status_file':str(job/'status.json'),'reports_file':str(job/'reports.jsonl'),
                           'next_action':'仅下载和转录阶段登记20分钟聊天心跳；后续自动接续，不持续轮询。' if args.continue_pipeline else '按阶段适用规则监督，不持续轮询。'},ensure_ascii=False,indent=2));return 0
@@ -111,8 +133,8 @@ def main():
         if path.is_file():
             data=json.loads(path.read_text())
             if data.get('status')=='running':
-                try:os.kill(data['supervisor_pid'],0)
-                except ProcessLookupError:data.update(status='supervisor_unavailable',attention='监督进程已退出，阶段是否完成需核对；不把旧PID视为正在运行。')
+                if not pid_alive(data.get('supervisor_pid')):
+                    data.update(status='supervisor_unavailable',attention='监督进程已退出，阶段是否完成需核对；不把旧PID视为正在运行。')
             results.append({key:value for key,value in data.items() if key!='command'})
     print(json.dumps(results,ensure_ascii=False,indent=2));return 0
 

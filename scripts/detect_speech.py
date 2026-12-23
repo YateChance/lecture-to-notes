@@ -17,5 +17,5 @@ with wave.open(str(root/'01_audio/audio.wav')) as wav:
   if not len(audio):break
   segs=get_speech_timestamps(audio,model,sampling_rate=rate,return_seconds=True,threshold=0.5,min_silence_duration_ms=400,speech_pad_ms=150)
   intervals.extend({'start':s['start']+start,'end':s['end']+start} for s in segs)
-  (root/'04_transcripts/speech_intervals.json').write_text(json.dumps({'duration':duration,'complete':start+600>=duration,'intervals':intervals},ensure_ascii=False,indent=2))
+  (root/'04_transcripts/speech_intervals.json').write_text(json.dumps({'duration':duration,'complete':start+600>=duration,'intervals':intervals},ensure_ascii=False,indent=2),encoding='utf-8')
   print('VAD',start,min(start+600,duration),len(segs),flush=True)

@@ -19,3 +19,7 @@ legacy/
 *.cookies
 cookies.txt
 *.pdf
+.web_state.json
+.web_pushed_streams.json
+账号密码.txt
+*credentials*

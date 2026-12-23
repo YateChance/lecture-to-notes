@@ -6,8 +6,18 @@ import re
 from urllib.parse import quote
 import yaml
 
+import argparse
+import os
+
 project = Path(__file__).resolve().parents[1]
-outputs = project / 'outputs'
+_parser = argparse.ArgumentParser(add_help=False)
+_parser.add_argument('--outputs')
+_opts, _ = _parser.parse_known_args()
+_cfg = yaml.safe_load((project / 'configs/default.yaml').read_text()) if (project / 'configs/default.yaml').is_file() else {}
+_raw_outputs = _opts.outputs or os.environ.get('LECTURE_AGENT_OUTPUTS_DIR') or _cfg.get('outputs_dir', 'outputs')
+_outputs_path = Path(_raw_outputs).expanduser()
+outputs = (_outputs_path if _outputs_path.is_absolute() else project / _outputs_path).resolve()
+outputs.mkdir(parents=True, exist_ok=True)
 style = 'body{font:17px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#f2f5f4;color:#183b35;margin:0}main{max-width:960px;margin:40px auto;background:white;padding:36px;border-radius:12px}a{color:#12695d}li{margin:12px 0}small{color:#61716b}code{background:#eef3f0;padding:3px 6px}'
 
 
